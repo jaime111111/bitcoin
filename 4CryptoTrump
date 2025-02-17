@@ -1,0 +1,115 @@
+include <Wire.h>
+#include <LiquidCrystal_I2C.h>
+#include <ESP8266WiFi.h>
+#include <WiFiClientSecure.h>
+#include <ESP8266HTTPClient.h>
+#include <ArduinoJson.h>
+
+
+// WiFi credentials
+const char* ssid = "yourSSID";       // Replace with your WiFi SSID
+const char* password = "yourPASSWORD"; // Replace with your WiFi password
+
+// Secure API URL (HTTPS)
+const char* apiUrl = "https://api.coingecko.com/api/v3/simple/price?ids=bitcoin,ethereum,cardano,maga&vs_currencies=usd";
+
+// LCD setup (I2C Address: 0x27, 16 columns, 2 rows)
+LiquidCrystal_I2C lcd(0x27, 16, 2);
+
+// Secure WiFi client
+WiFiClientSecure wifiClient;
+
+// Function to extract price from JSON response
+String extractPrice(String payload, const char* crypto) {
+    StaticJsonDocument<512> doc;
+    DeserializationError error = deserializeJson(doc, payload);
+
+    if (error) {
+        Serial.println("JSON Parsing failed!");
+        return "N/A"; // Return "N/A" if parsing fails
+    }
+
+    if (doc[crypto]["usd"]) {
+        return String(doc[crypto]["usd"]);
+    } else {
+        return "N/A"; // Return "N/A" if data is missing
+    }
+}
+
+void setup() {
+    Serial.begin(115200);
+    WiFi.begin(ssid, password);
+    Wire.begin(D2, D1);
+    // Connect to WiFi
+    Serial.print("Connecting to WiFi...");
+    while (WiFi.status() != WL_CONNECTED) {
+        delay(500);
+        Serial.print(".");
+    }
+    Serial.println("\nWiFi Connected!");
+
+    // Secure connection setup
+    wifiClient.setInsecure(); // Ignore SSL certificate verification
+
+    // Initialize LCD
+    lcd.init();
+    lcd.backlight();
+    lcd.clear();
+    lcd.setCursor(0, 0);
+    lcd.print("Crypto Tracker");
+    delay(2000); // Show title for 2 sec
+}
+
+void loop() {
+    if (WiFi.status() == WL_CONNECTED) {
+        HTTPClient http;
+        http.begin(wifiClient, apiUrl); // Secure API request
+
+        int httpResponseCode = http.GET();
+        if (httpResponseCode == 200) {
+            String response = http.getString();
+            Serial.println("API Response: " + response);
+
+            // Extract cryptocurrency prices
+            String btcPrice = extractPrice(response, "bitcoin");
+            String ethPrice = extractPrice(response, "ethereum");
+            String adaPrice = extractPrice(response, "cardano");
+            String trumpPrice = extractPrice(response, "maga"); // MAGA token (Trump crypto)
+
+            // Clear LCD and display new prices
+            lcd.clear();
+
+            lcd.setCursor(0, 0);
+            lcd.print("BTC: $" + btcPrice);
+
+            lcd.setCursor(0, 1);
+            lcd.print("ETH: $" + ethPrice);
+
+            delay(5000); // Show first set of data for 5 sec
+
+            lcd.clear();
+            lcd.setCursor(0, 0);
+            lcd.print("ADA: $" + adaPrice);
+
+            lcd.setCursor(0, 1);
+            lcd.print("TRUMP: $" + trumpPrice);
+
+            delay(5000); // Show second set of data for 5 sec
+        } else {
+            Serial.print("HTTP Error: ");
+            Serial.println(httpResponseCode);
+            lcd.clear();
+            lcd.setCursor(0, 0);
+            lcd.print("HTTP Error: " + String(httpResponseCode));
+        }
+
+        http.end();
+    } else {
+        Serial.println("WiFi Disconnected!");
+        lcd.clear();
+        lcd.setCursor(0, 0);
+        lcd.print("WiFi Disconnected!");
+    }
+
+    delay(30000); // 🔹 Reduce API calls (every 30 sec)
+}
